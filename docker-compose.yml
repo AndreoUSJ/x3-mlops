@@ -1,0 +1,83 @@
+name: x3-shortcut
+services:
+  mlflow:
+    build:
+      context: .
+      dockerfile: Dockerfile.mlflow
+      args:
+        X3_MLFLOW_BASE: ${X3_MLFLOW_BASE:-python:3.11-slim}
+    command:
+      - mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --workers
+      - "1"
+      - --backend-store-uri
+      - sqlite:////mlflow-data/mlflow.db
+      - --artifacts-destination
+      - /mlflow-data/artifacts
+      - --allowed-hosts
+      - "localhost:*,127.0.0.1:*,mlflow:*,host.docker.internal:*"
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - mlflow-store:/mlflow-data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  worker:
+    image: x3-shortcut-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+      args:
+        X3_APP_BASE: ${X3_APP_BASE:-python:3.11-slim}
+    profiles: ["tools"]
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_ALLOW_PICKLE_DESERIALIZATION: "true"
+      OPENBLAS_NUM_THREADS: "1"
+      TQDM_DISABLE: "1"
+      DATA_ROOT: ${X3_DATA_ROOT:-/workspace/data/imagenette2-160}
+      TORCH_HOME: /torch-cache
+    volumes:
+      - ./:/workspace
+      - torch-cache:/torch-cache
+      - dataset-cache:/dataset-cache
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    command: ["python", "-m", "x3.train", "--help"]
+  api:
+    image: x3-shortcut-app:local
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+      args:
+        X3_APP_BASE: ${X3_APP_BASE:-python:3.11-slim}
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_ALLOW_PICKLE_DESERIALIZATION: "true"
+      OPENBLAS_NUM_THREADS: "1"
+      TQDM_DISABLE: "1"
+      DATA_ROOT: /workspace/data/imagenette2-160
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    command: ["uvicorn", "x3.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+volumes:
+  mlflow-store:
+  torch-cache:
+  dataset-cache:

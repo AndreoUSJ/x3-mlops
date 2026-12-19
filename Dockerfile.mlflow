@@ -1,0 +1,6 @@
+ARG X3_MLFLOW_BASE=python:3.11-slim
+FROM ${X3_MLFLOW_BASE}
+RUN python -m pip --version || python -m ensurepip
+RUN python -m pip install --no-cache-dir --retries 6 --timeout 90 'mlflow==3.16.0'
+ENTRYPOINT []
+CMD ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000"]
